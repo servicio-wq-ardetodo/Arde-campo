@@ -147,11 +147,13 @@
       cobranza: d.cobranza || [],
       cobranzaError: d.cobranzaError || '',
       cobranzaActiva: d.cobranzaActiva === true,
+      ruta: (d.ruta || []).slice(),
     };
     var usados = {};
     recientes.forEach(function (it) {
       var ref = it.ref || {};
       if (ref.programado) usados[ref.programado.modulo + '|' + ref.programado.ticket + '|' + ref.programado.fila] = true;
+      if (ref.ruta) v.ruta = v.ruta.filter(function (x) { return x.fila !== ref.ruta; });   // parada ya visitada (aunque siga en cola)
       if (ref.quitarEquipo) v.equipos = v.equipos.filter(function (e) { return e.id !== ref.quitarEquipo; });
       if (ref.equipo) {
         v.equipos.forEach(function (e) { if (e.id === ref.equipo.id) Object.assign(e, ref.equipo.cambios); });

@@ -12,7 +12,7 @@
   var GRUPOS = [
     { titulo: 'Trabajo de campo', rol: 'TECNICO', mods: ['mantenimiento', 'incidencia', 'instalacion', 'retiro', 'cambio', 'traslado', 'salida'] },
     { titulo: 'Solicitudes comerciales', rol: 'COMERCIAL', mods: ['c_incidencia', 'c_instalacion', 'c_demo', 'c_retiro', 'c_cambio', 'c_traslado'] },
-    { titulo: 'Supervisión de clientes', rol: 'SUPERVISOR', mods: ['sup_visita', 'sup_prioridades'] },
+    { titulo: 'Supervisión de clientes', rol: 'SUPERVISOR', mods: ['sup_ruta', 'sup_visita', 'sup_prioridades'] },
   ];
 
   // ============================================================

@@ -223,6 +223,7 @@ function datos_(req, usuario) {
     out.cobranzaActiva = SUP.COBRANZA_ACTIVA;
     if (sup.error) out.cobranzaError = sup.error;
     out.correos = out.correos || correosClientes_();
+    try { out.ruta = rutaSupervision_(); } catch (eR) { out.ruta = []; }
   }
   return out;
 }

@@ -106,6 +106,58 @@
   // ============================================================
   // PRIORIDADES (solo lectura) → toca un cliente para visitarlo
   // ============================================================
+  // Parada de la ruta que corresponde a esta visita (la elegida desde "Mi ruta" o la del mismo cliente)
+  function paradaDe(v, e, x) {
+    var ruta = v.ruta || [];
+    if (e.rutaFila) { var p = ruta.filter(function (r) { return r.fila === e.rutaFila; })[0]; if (p) return p; }
+    var nombre = ui.normal(e.cliente === '_otro' ? e.clienteOtro : ((x && (x.nombreCartera || x.cliente)) || '')).trim();
+    var k = x && (x.k && x.k.indexOf('cob:') !== 0 ? x.k : '');
+    return ruta.filter(function (r) { return (k && r.carteraK === k) || (nombre && ui.normal(r.cliente).trim() === nombre); })[0] || null;
+  }
+
+  // ============================================================
+  // MI RUTA (hoja RUTA_SUPERVISION) → toca una parada para registrar la visita
+  // ============================================================
+  A.modulos.sup_ruta = {
+    id: 'sup_ruta', rol: 'SUPERVISOR', titulo: 'Mi ruta', sub: 'Visitas programadas', ico: '🗺️', hue: 'blue',
+    soloLectura: true,
+    contar: function (v) { return (v.ruta || []).length; },
+    vista: function (c) {
+      var v = c.vista, ruta = v.ruta || [];
+      if (!ruta.length) return [h('div', { class: 'empty' }, h('div', { class: 'e-ico', text: '🎉' }),
+        h('b', { text: 'Ruta completa' }), h('div', { text: 'No tienes visitas pendientes. Si Operaciones carga una ruta nueva, toca ↻ en Inicio.' }))];
+      var dias = {};
+      ruta.forEach(function (r) { (dias[r.dia || '—'] = dias[r.dia || '—'] || []).push(r); });
+      var out = [h('div', { class: 'hint', style: { margin: '0 2px 10px' }, text: ruta.length + ' visita(s) pendiente(s). Al registrar la visita, la parada sale de tu ruta y se marca en el Sheet.' })];
+      Object.keys(dias).sort(function (a, b) { return (Number(a) || 0) - (Number(b) || 0); }).forEach(function (d) {
+        out.push(h('div', { class: 'group-title', text: 'Día ' + d + ' · ' + dias[d].length + ' parada(s)' }));
+        out.push(h('div', { class: 'prio' }, dias[d].map(function (r) {
+          var critico = /CRIT/i.test(ui.normal(r.tipo));
+          var mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([r.direccion, r.distrito, 'Lima, Perú'].filter(Boolean).join(', '));
+          var abrir = function () {
+            var inicial = { rutaFila: r.fila, motivos: critico ? ['Incidencias recurrentes'] : ['Cliente Feliz'] };
+            if (r.carteraK) inicial.cliente = r.carteraK; else { inicial.cliente = '_otro'; inicial.clienteOtro = r.cliente; inicial.direccionOtro = [r.direccion, r.distrito].filter(Boolean).join(' · '); }
+            c.abrir('sup_visita', inicial);
+          };
+          return h('div', { class: 'prio-item ruta-item' },
+            h('div', { class: 'ruta-top' },
+              h('span', { class: 'ruta-n', text: String(r.orden || '•') }),
+              h('div', { class: 'grow' }, h('b', { text: r.cliente }), h('small', { text: [r.direccion, r.distrito].filter(Boolean).join(' · ') }))),
+            h('div', { class: 'prio-tags' },
+              h('span', { class: 'ptag ' + (critico ? 'err' : ''), text: critico ? 'Crítico' : 'Cartera' }),
+              r.nivel && r.nivel !== '—' ? h('span', { class: 'ptag warn', text: r.nivel }) : null,
+              r.abiertos ? h('span', { class: 'ptag warn', text: r.abiertos + ' sin cerrar' }) : null,
+              r.equipos ? h('span', { class: 'ptag', text: r.equipos.split(',').length + ' equipo(s)' }) : null),
+            r.tickets && r.tickets !== 'Visita de cartera' ? h('small', { class: 'ruta-tk', text: r.tickets }) : null,
+            h('div', { class: 'ruta-acc' },
+              h('a', { class: 'btn btn-ghost', href: mapa, target: '_blank', rel: 'noopener' }, '📍 Cómo llegar'),
+              h('button', { class: 'btn btn-main', type: 'button', onclick: abrir }, 'Registrar visita')));
+        })));
+      });
+      return out;
+    },
+  };
+
   A.modulos.sup_prioridades = {
     id: 'sup_prioridades', rol: 'SUPERVISOR', titulo: 'Prioridades', sub: 'Clientes con incidencias', ico: '🎯', hue: 'red',
     soloLectura: true,
@@ -187,6 +239,10 @@
             f.calc(function () { return '<div class="hint" style="margin-top:-6px">' + (esCob() ? '📄 Lista del Sheet de Cobranzas' : '📋 Lista de la cartera (REF_Clientes)') + '</div>'; }),
           ]),
           f.si(otro, [f.text('clienteOtro', 'Nombre del cliente', { req: otro, ph: 'Nombre comercial' }), f.text('direccionOtro', 'Dirección', { ph: 'Opcional' })]),
+          f.calc(function () {
+            var p = paradaDe(v, e, cli());
+            return p ? '<div class="banner info" style="margin:4px 0 10px"><span class="bi">🗺️</span><div><b>Parada de tu ruta</b> · Día ' + ui.esc(p.dia) + ', N° ' + p.orden + '. Al registrar se marca como realizada.</div></div>' : '';
+          }),
           f.datos(function () {
             var x = cli(); if (!x) return [];
             var d = x.deuda;
@@ -261,8 +317,10 @@
     armar: function (c) {
       var e = c.estado, x = clienteDe(c.vista, e.cliente) || {}, otro = e.cliente === '_otro';
       var cf = tiene(e, 'Cliente Feliz'), cob = tiene(e, 'Cobranza'), inc = tiene(e, 'Incidencias recurrentes');
+      var parada = paradaDe(c.vista, e, x);
       return {
         modulo: 'sup_visita',
+        ref: parada ? { ruta: parada.fila } : {},
         resumen: { t: otro ? e.clienteOtro : (x.nombreCartera || x.cliente), s: (e.motivos || []).join(' · ') },
         datos: {
           cliente: otro ? e.clienteOtro : (x.nombreCartera || x.cliente), ruc: x.ruc || '', razon: x.razon || '',
@@ -276,6 +334,7 @@
             sat: e.cfSat, presencia: e.cfPresencia, aroma: e.cfAroma, velocidad: e.cfVelocidad, futuro: e.cfFuturo, nps: e.cfNps,
             mejora: e.cfMejora || '', percibido: e.cfPercibido, ubicacion: e.cfUbicacion || '', factores: (e.cfFactores || []).join(', '), obsTec: e.cfObsTec || '',
           } : null,
+          rutaFila: parada ? parada.fila : '', rutaCliente: parada ? parada.cliente : '',
           fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre,
         },
       };

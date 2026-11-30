@@ -17,6 +17,7 @@ var SUP = {
   CF_HOJA: 'Respuestas de formulario 1',
   CF_CARPETA_FOTOS: 'Cliente Feliz · Fotos',
   HOJA_VISITAS: 'VISITAS_SUPERVISION',
+  HOJA_RUTA: 'RUTA_SUPERVISION',     // ruta que arma Operaciones; la app marca CHECK VISITA al registrar
   PROBLEMA_INCIDENCIAS: 3,    // incidencias en la ventana
   PROBLEMA_DIAS: 60,          // ventana
   PROBLEMA_ABIERTA_DIAS: 7,   // incidencia abierta más de N días
@@ -264,11 +265,13 @@ function registrarVisitaSupervision(d) {
       cfOk = 'SÍ';
     }
 
+    var enRuta = marcarRutaVisitada_(d, numero, fecha);
+
     hojaVisitas_().appendRow([numero, fecha, d.supervisor, d.cliente, d.ruc || '', [d.direccion, d.distrito].filter(String).join(' · '),
       d.equipos || '', d.motivos || '', d.deudaAlVisitar || 0, d.inc60 || 0, d.hallazgos, d.acuerdos || '',
       d.incDiagnostico || '', d.incAccion || '', d.cobResultado || '', d.cobMonto || '',
       d.cobFecha ? new Date(d.cobFecha + 'T12:00:00') : '', cfOk, urlFoto]);
-    return { ok: true, ticket: numero, mensaje: 'Visita ' + numero + ' registrada' + (cfOk ? ' · encuesta en Cliente Feliz' : '') };
+    return { ok: true, ticket: numero, mensaje: 'Visita ' + numero + ' registrada' + (cfOk ? ' · encuesta en Cliente Feliz' : '') + (enRuta ? ' · marcada en tu ruta' : '') };
   } catch (e) {
     return { ok: false, mensaje: 'Error: ' + (e.message || e) };
   }
@@ -353,3 +356,83 @@ function actualizarApp() {
   var r = cobranza_();
   Logger.log('Cobranza: ' + (r.error || r.lista.length + ' cliente(s) leídos, ' + r.lista.filter(function(m){ return m.vencido > 0; }).length + ' con deuda vencida'));
 }
+
+// ── Ruta de supervisión (hoja RUTA_SUPERVISION) ─────────────
+// Encabezados en una fila con "DÍA" y "CHECK VISITA". La app muestra las
+// paradas sin check y, al registrar la visita, marca el check y anota
+// el N° de visita y la hora en la columna siguiente ("VISITA REGISTRADA").
+
+function leerRuta_() {
+  var sh = getSpreadsheet().getSheetByName(SUP.HOJA_RUTA);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var vals = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), 15)).getValues();
+  var fh = -1;
+  for (var i = 0; i < Math.min(vals.length, 15); i++) {
+    var fila = vals[i].map(normalTxt_);
+    if (fila.indexOf('DIA') !== -1 && fila.some(function(x){ return x.indexOf('CHECK') === 0; })) { fh = i; break; }
+  }
+  if (fh < 0) return null;
+  var cab = vals[fh];
+  var C = { dia: columna_(cab, 'DIA'), orden: columna_(cab, 'ORDEN'), tipo: columna_(cab, 'TIPO'), cliente: columna_(cab, 'CLIENTE'),
+    direccion: columna_(cab, 'DIRECCION'), distrito: columna_(cab, 'DISTRITO'), equipos: columna_(cab, 'EQUIPOS'),
+    incMes: columna_(cab, 'INCIDENCIAS DEL MES'), abiertos: columna_(cab, 'TICKETS SIN CERRAR'), nivel: columna_(cab, 'NIVEL'),
+    tickets: columna_(cab, 'TICKETS DEL MES'), check: columna_(cab, 'CHECK') };
+  return { sh: sh, vals: vals, fh: fh, C: C };
+}
+
+function rutaSupervision_() {
+  var r = leerRuta_();
+  if (!r) return [];
+  var C = r.C, out = [];
+  var mapa = {}, porEquipo = {};
+  getEquipos().forEach(function(e){
+    var k = claveCliente_(e.cliente); if (!k) return;
+    if (!mapa[k]) mapa[k] = { k: k, cliente: e.cliente };
+    porEquipo[String(e.id).toUpperCase()] = mapa[k];
+  });
+  for (var i = r.fh + 1; i < r.vals.length; i++) {
+    var v = r.vals[i];
+    var cli = C.cliente >= 0 ? String(v[C.cliente] || '').trim() : '';
+    if (!cli || C.check < 0) continue;
+    if (v[C.check] === true || /^(TRUE|SI|SÍ|X)$/i.test(String(v[C.check]).trim())) continue;
+    if (C.dia >= 0 && String(v[C.dia]).trim() === '') continue;
+    var k = claveCliente_(cli);
+    var t = function(c){ return c >= 0 ? String(v[c] == null ? '' : v[c]).trim() : ''; };
+    // Se enlaza a la cartera por el código de equipo (más seguro que el nombre) y si no, por nombre
+    var eqs = (t(C.equipos).toUpperCase().match(/EQP-\d+/g) || []);
+    var enCartera = null;
+    for (var q = 0; q < eqs.length && !enCartera; q++) enCartera = porEquipo[eqs[q]] || null;
+    enCartera = enCartera || mapa[k] || buscarClienteParecido_(mapa, cli);
+    out.push({ fila: i + 1, dia: t(C.dia), orden: Number(t(C.orden)) || 0, tipo: t(C.tipo), cliente: cli, direccion: t(C.direccion),
+      distrito: t(C.distrito), equipos: t(C.equipos), incMes: Number(t(C.incMes)) || 0, abiertos: Number(t(C.abiertos)) || 0,
+      nivel: t(C.nivel), tickets: t(C.tickets), carteraK: enCartera ? enCartera.k : '' });
+  }
+  out.sort(function(a, b){ return (Number(a.dia) || 0) - (Number(b.dia) || 0) || a.orden - b.orden; });
+  return out;
+}
+
+// Marca la parada como visitada: por la fila que mandó la app, o buscando el cliente en la ruta
+function marcarRutaVisitada_(d, numero, fecha) {
+  try {
+    var r = leerRuta_();
+    if (!r || r.C.check < 0) return false;
+    var C = r.C, fila = -1;
+    var mismo = function(i){ return claveCliente_(r.vals[i][C.cliente]) === claveCliente_(d.rutaCliente || d.cliente); };
+    var pendiente = function(i){ return r.vals[i][C.check] !== true; };
+    if (d.rutaFila) {
+      var i0 = Number(d.rutaFila) - 1;
+      if (i0 > r.fh && i0 < r.vals.length && mismo(i0)) fila = i0;
+    }
+    if (fila < 0) for (var i = r.fh + 1; i < r.vals.length; i++) if (pendiente(i) && mismo(i)) { fila = i; break; }
+    if (fila < 0) return false;
+    r.sh.getRange(fila + 1, C.check + 1).setValue(true);
+    var colNota = C.check + 2;
+    if (!String(r.vals[r.fh][C.check + 1] || '').trim()) r.sh.getRange(r.fh + 1, colNota).setValue('VISITA REGISTRADA').setFontWeight('bold');
+    r.sh.getRange(fila + 1, colNota).setValue(numero + ' · ' + Utilities.formatDate(fecha, 'America/Lima', 'dd/MM HH:mm') + ' · ' + (d.supervisor || ''));
+    return true;
+  } catch (e) {
+    Logger.log('Ruta: ' + e);
+    return false;
+  }
+}
+

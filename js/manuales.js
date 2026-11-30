@@ -185,12 +185,20 @@
 
     // ==========================================================
     {
-      id: 'supervisor', ico: '🤝', titulo: 'Manual del supervisor', sub: 'Prioridades, visitas y Cliente Feliz', roles: ['SUPERVISOR'],
+      id: 'supervisor', ico: '🤝', titulo: 'Manual del supervisor', sub: 'Ruta, visitas, Cliente Feliz y qué responder', roles: ['SUPERVISOR'],
       secciones: [
+        { id: 'sup_ruta', t: '🗺️ Mi ruta', html:
+          '<p>Son las visitas que te programa Operaciones (hoja RUTA_SUPERVISION), agrupadas por día y en el orden recomendado.</p>' +
+          pasos(['Toca <b>📍 Cómo llegar</b> para abrir la dirección en Google Maps.',
+            'En el local, toca <b>Registrar visita</b>: se abre la visita con el cliente y el motivo ya puestos (Incidencias si es crítico, Cliente Feliz si es de cartera). Puedes cambiarlos.',
+            'Llena la visita y el acta, y envía.',
+            'La parada <b>sale de tu ruta</b> y en el Sheet queda marcada como visitada, con el N° de visita y la hora.']) +
+          lista(['<b>Crítico</b>: cliente con incidencias en el mes. Mira los tickets y el nivel antes de entrar.', '<b>Cartera</b>: visita de seguimiento a un cliente sin problemas.']) +
+          tip('Si visitas a un cliente de tu ruta entrando por "Visita a cliente", igual se marca en la ruta: la app lo reconoce por el nombre.') },
         { id: 'sup_prioridades', t: '🎯 Prioridades', html:
           '<p>Lista de <b>clientes con incidencias</b>: 3 o más incidencias en los últimos 60 días, o una incidencia abierta hace más de 7 días. Arriba los más críticos.</p>' +
           lista(['Cada tarjeta muestra incidencias en 60 días, abiertas y número de equipos.', 'Toca un cliente para abrir la visita con todo llenado.']) +
-          tip('Planifica tu ruta del día con esta lista antes de salir.') },
+          tip('Si un cliente de esta lista no está en tu ruta, avisa a Operaciones para que lo programe.') },
         { id: 'sup_visita', t: '🤝 Visita a cliente', html:
           pasos(['<b>Motivo</b> (puedes marcar varios): Cliente Feliz, Incidencias u Otro.',
             '<b>Cliente</b>: se busca en la cartera. Verás dirección, equipos e incidencias recientes.',
@@ -203,6 +211,24 @@
           tip('Haz las preguntas tal cual y anota las respuestas en palabras del cliente. Se graba en el mismo Sheet de Cliente Feliz de siempre.') },
         { id: 'sup-incidencias', t: '⚠️ Incidencias recurrentes', html:
           '<p>Verás las últimas incidencias del cliente. Indica la <b>causa principal</b> según tu visita y la <b>acción a seguir</b> (resuelto, programar visita técnica, cambio de fragancia, cambio o reubicación, escalar a gerencia).</p>' },
+        { id: 'sup-faq', t: '💬 Qué responder: preguntas frecuentes de clientes', html:
+          ojo('Regla de oro: <b>si no sabes algo, no inventes ni prometas</b>. Di "Lo consulto y te confirmo hoy" y anótalo en <b>Acuerdos</b>. Una promesa que no se cumple hace más daño que un "te confirmo".') +
+          campos([
+            ['"La fragancia se acaba antes de la siguiente recarga."', 'Revisa el frasco, la intensidad y el horario del equipo. Las causas más comunes son intensidad alta, horario más largo que el horario del local, un espacio grande para el equipo o corrientes de aire. <i>"Vamos a revisar la configuración para que rinda todo el periodo; si hace falta, programo una visita técnica."</i> Registra la causa en Incidencias.'],
+            ['"Ya no siento el aroma."', 'Primero verifica que el equipo esté encendido y con fragancia. Si funciona bien, puede ser costumbre del olfato: quienes pasan muchas horas en el lugar dejan de percibirlo, pero los visitantes sí. <i>"Pregúntale a alguien que llegue de afuera; igual revisamos la intensidad."</i>'],
+            ['"Está muy fuerte / a alguien le molesta."', 'Toma en serio cualquier molestia. <i>"Podemos bajar la intensidad, ajustar el horario, mover el equipo o cambiar a una fragancia más suave."</i> Anota qué se acordó y, si hace falta, programa la visita técnica.'],
+            ['"¿Puedo cambiar de fragancia?"', '<i>"Sí, lo coordino."</i> Anota la fragancia que quiere en Acuerdos y avisa a su asesor. No confirmes plazos ni costos que no conozcas.'],
+            ['"El equipo se apagó / hace ruido / está goteando."', '<i>"No lo manipules; si gotea, desconéctalo."</i> Registra la incidencia en tu visita y que se programe el técnico. Confirma la fecha cuando Operaciones la programe.'],
+            ['"¿Cada cuánto vienen a recargar?"', 'Según lo que tiene contratado. <i>"Te confirmo la fecha de tu próxima visita."</i> Consulta con Operaciones; no des una fecha de memoria.'],
+            ['"No vinieron / no avisaron."', 'Escucha y anota la fecha exacta. <i>"Lo reviso con el equipo técnico y te confirmo hoy."</i> Con la app se puede verificar si hubo visita y a qué hora.'],
+            ['"¿Qué es el correo con PDF que me llega?"', '<i>"Es el cargo de conformidad: tu respaldo de cada visita, con lo que se hizo y las firmas. Si algo no coincide, responde ese correo."</i>'],
+            ['"¿Pueden mover el equipo a otro lugar?"', 'Dentro del mismo local, anótalo y programa la visita técnica. A otra dirección es un <b>traslado</b>: avisa a su asesor. <i>"Mejor no lo muevas tú, para no dañarlo."</i>'],
+            ['"Quiero más equipos / otra sede."', '¡Buena noticia! <i>"Le paso tus datos a tu asesor para que te contacte."</i> Anota qué necesita y para qué espacio.'],
+            ['"Quiero cancelar el servicio."', 'No discutas ni prometas descuentos. Pregunta el motivo con calma, anótalo en Hallazgos y di <i>"Lo veo con mi equipo y te contactamos."</i> Avisa a Operaciones el mismo día.'],
+            ['"Tengo un tema con mi factura o pago."', '<i>"Te pongo en contacto con administración."</i> Anota el detalle y pásalo a Operaciones. No es tema de esta visita.'],
+            ['"¿Las fragancias son seguras?"', '<i>"Son fragancias para ambientación de proveedores especializados. Si alguien es sensible, ajustamos la intensidad o cambiamos de fragancia."</i> Si piden fichas técnicas o de seguridad, solicítalas a Operaciones.'],
+            ['"Tengo una queja de un técnico."', 'Agradece y anota qué pasó, cuándo y quién (si lo sabe). <i>"Gracias por decírmelo, lo reviso con el equipo."</i> Escríbelo en Hallazgos.'],
+          ]) },
       ],
     },
 
