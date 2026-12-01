@@ -206,6 +206,53 @@ function formulaUltimaVisita_(fila) {
   var mx = 'MAXIFS(REGISTRO_Campo!$B$7:$B,REGISTRO_Campo!$D$7:$D,' + b + ')';
   return '=IF(' + b + '="","",IF(' + mx + '=0,"",INT(' + mx + ')))';
 }
+
+// ── Columnas CALCULADAS de REF_Clientes: la app NUNCA les escribe un valor ──
+// P ÚLT. MANTENIM. · Q PRÓX. MANTENIM. (= P + días de R2) · S CONSUMO TEÓRICO · V ÚLT. VISITA
+// En una fila nueva se COPIAN las fórmulas de una fila sana de la misma hoja
+// (así quedan idénticas a las del libro, con sus mismos rangos y separadores).
+var RC_FORMULAS = [16, 17, 19, 22]; // P, Q, S, V
+RC.CONSUMO_TEO = 19;
+
+// Fórmulas de respaldo, solo si en toda la hoja no hubiera una fila sana para copiar
+function formulaRespaldoRef_(col, fila) {
+  if (col === 16 || col === 22) return formulaUltimaVisita_(fila);
+  if (col === 17) return '=IF($P' + fila + '="","",$P' + fila + '+$R$2)';
+  if (col === 19) return '=IF($G' + fila + '="","",IFERROR(INDEX(REF_Equipos!$I$4:$I,MATCH(TRIM($G' + fila + '),REF_Equipos!$B$4:$B,0)),""))';
+  return '';
+}
+
+// Primera fila de datos que tiene fórmula en P, Q, S y V (la "fila modelo")
+function filaModeloRef_(sheet, evitar) {
+  var last = sheet.getLastRow();
+  if (last < RC.FILA_DATOS) return -1;
+  var n = Math.min(last - RC.FILA_DATOS + 1, 400);
+  var f = sheet.getRange(RC.FILA_DATOS, 16, n, 7).getFormulas(); // P..V
+  for (var i = 0; i < n; i++) {
+    var fila = RC.FILA_DATOS + i;
+    if (fila === evitar) continue;
+    if (f[i][0] && f[i][1] && f[i][3] && f[i][6]) return fila;
+  }
+  return -1;
+}
+
+// Pone (o repone) las fórmulas P, Q, S, V en una fila, copiándolas de la fila modelo
+function ponerFormulasRef_(sheet, fila, modelo) {
+  if (modelo === undefined) modelo = filaModeloRef_(sheet, fila);
+  RC_FORMULAS.forEach(function(col){
+    var destino = sheet.getRange(fila, col);
+    if (modelo > 0) sheet.getRange(modelo, col).copyTo(destino, SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+    else destino.setFormula(formulaRespaldoRef_(col, fila));
+  });
+}
+
+// Si a una fila le borraron o pisaron alguna fórmula calculada, la repone (no toca nada más)
+function revisarFormulasFilaRef_(sheet, fila) {
+  var f = sheet.getRange(fila, 16, 1, 7).getFormulas()[0];
+  if (f[0] && f[1] && f[3] && f[6]) return false;
+  ponerFormulasRef_(sheet, fila);
+  return true;
+}
  
 /**
  * Mueve un equipo de REF_Clientes a "Historial de Retiros":
@@ -314,20 +361,19 @@ function registrarMantenimiento(data) {
 }
  
 /**
- * Actualiza PRÓX. MANTENIM. (Q) = hoy + 30 días.
- * ÚLT. MANTENIM. (P) y ÚLT. VISITA (V) NO se escriben: son fórmulas que leen
- * REGISTRO_Campo y se actualizan solas con la fila que se acaba de agregar.
+ * PRÓX. MANTENIM. (Q), ÚLT. MANTENIM. (P) y ÚLT. VISITA (V) son FÓRMULAS:
+ * se recalculan solas con la visita que se acaba de agregar a REGISTRO_Campo
+ * (Q = P + los días de la celda R2). La app NO les escribe fechas.
+ * Solo si a esa fila le pisaron una fórmula, se repone copiándola de una fila sana.
  */
 function actualizarProximoMantenimiento(ss, idEquipo) {
   var sheet = ss.getSheetByName(CONFIG.SHEETS.REF_CLIENTES);
   if (!sheet) return;
   var fila = filaEquipoEnRef_(sheet, idEquipo);
   if (fila === -1) return;
-  var proxima = ahora_();
-  proxima.setDate(proxima.getDate() + 30);
-  sheet.getRange(fila, RC.PROX_MANT).setValue(proxima);
+  revisarFormulasFilaRef_(sheet, fila);
 }
- 
+
 /**
  * Actualiza la fragancia (columna J) en REF_Clientes cuando hay cambio.
  */
@@ -463,13 +509,13 @@ function registrarInstalacion(data) {
       data.industria     || '',                   // M
       Number(data.fraganciaAplicadaMl) || '',     // N  CONSUMO PROY. / fragancia aplicada
       'Activo',                                   // O  ESTADO
-      formulaUltimaVisita_(nuevaFila),            // P  ÚLT. MANTENIM. (fórmula)
-      '',                                         // Q  PRÓX. MANTENIM.
+      '',                                         // P  ÚLT. MANTENIM.   → fórmula (se copia abajo)
+      '',                                         // Q  PRÓX. MANTENIM.  → fórmula (se copia abajo)
       normalizarDistrito_(data.distrito),         // R  DISTRITO_NORM
-      '',                                         // S  CONSUMO TEÓRICO
+      '',                                         // S  CONSUMO TEÓRICO  → fórmula (se copia abajo)
       data.tipoServicio  || '',                   // T  TIPO_CONTRATO (Contrato / Demo / Autogestionado)
       '',                                         // U  FECHA DE RETIRO
-      formulaUltimaVisita_(nuevaFila),            // V  ÚLT. VISITA REGISTRADA (fórmula)
+      '',                                         // V  ÚLT. VISITA      → fórmula (se copia abajo)
       getNowLima(),                               // W  TIMESTAMP_INSTALACION
       data.tecnico       || '',                   // X  TECNICO
       urlFotoEquipo,                              // Y  URL_FOTO_EQUIPO
@@ -478,6 +524,8 @@ function registrarInstalacion(data) {
     ];
  
     sheet.getRange(nuevaFila, RC.PRIMERA_COL, 1, fila.length).setValues([fila]);
+    // P, Q, S, V: mismas fórmulas que el resto de la hoja (copiadas de una fila sana)
+    ponerFormulasRef_(sheet, nuevaFila);
  
     // La instalación también queda como primera visita en REGISTRO_Campo
     // (nivel al llegar 0, recarga = fragancia aplicada). Así las fórmulas de
@@ -832,12 +880,12 @@ function crearCarpetaFotos() {
 }
  
 /**
- * EJECUTAR UNA VEZ (menú ⚙️ ARDE Sistema o editor → repararRefClientes → ▶).
- * 1. Repone en todas las filas de REF_Clientes la fórmula de P (ÚLT. MANTENIM.)
- *    y V (ÚLT. VISITA REGISTRADA), con rango abierto en REGISTRO_Campo.
- *    Arregla las filas donde se había escrito una fecha fija encima.
+ * EJECUTAR CUANDO HAGA FALTA (menú ⚙️ ARDE Sistema o editor → repararRefClientes → ▶).
+ * 1. Revisa P (ÚLT. MANTENIM.), Q (PRÓX. MANTENIM.), S (CONSUMO TEÓRICO) y V (ÚLT. VISITA)
+ *    en todas las filas con equipo. Donde hay una fecha fija, un #ERROR o la celda vacía,
+ *    repone la fórmula copiándola de una fila sana (iguales a las del libro).
  * 2. Completa DISTRITO_NORM (R) solo donde está vacío.
- * Es seguro ejecutarla más de una vez.
+ * No toca ninguna otra columna. Es seguro ejecutarla más de una vez.
  */
 function repararRefClientes() {
   var ss = getSpreadsheet();
@@ -845,35 +893,34 @@ function repararRefClientes() {
   var lastRow = sheet.getLastRow();
   if (lastRow < RC.FILA_DATOS) return;
   var n = lastRow - RC.FILA_DATOS + 1;
- 
-  var ids   = sheet.getRange(RC.FILA_DATOS, RC.ID, n, 1).getValues();
-  var dist  = sheet.getRange(RC.FILA_DATOS, RC.DISTRITO, n, 1).getValues();
-  var norm  = sheet.getRange(RC.FILA_DATOS, RC.DIST_NORM, n, 1).getValues();
- 
-  var formulas = [], normNuevos = [], conFormula = 0, conNorm = 0;
+
+  var ids  = sheet.getRange(RC.FILA_DATOS, RC.ID, n, 1).getValues();
+  var dist = sheet.getRange(RC.FILA_DATOS, RC.DISTRITO, n, 1).getValues();
+  var norm = sheet.getRange(RC.FILA_DATOS, RC.DIST_NORM, n, 1).getValues();
+  var form = sheet.getRange(RC.FILA_DATOS, 16, n, 7).getFormulas();       // P..V
+  var vals = sheet.getRange(RC.FILA_DATOS, 16, n, 7).getDisplayValues(); // para detectar #ERROR / #REF!
+
+  var modelo = filaModeloRef_(sheet, -1);
+  var reparadas = [], conNorm = 0, normNuevos = [];
   for (var i = 0; i < n; i++) {
     var fila = RC.FILA_DATOS + i;
     var tieneId = String(ids[i][0]).trim() !== '';
-    formulas.push([tieneId ? formulaUltimaVisita_(fila) : '']);
-    if (tieneId) conFormula++;
+    var mala = tieneId && [0, 1, 3, 6].some(function(c){ return !form[i][c] || /^#/.test(String(vals[i][c])); });
+    if (mala) { ponerFormulasRef_(sheet, fila, modelo === fila ? -1 : modelo); reparadas.push(String(ids[i][0])); }
     var actual = norm[i][0];
-    if (tieneId && (actual === '' || actual === null)) {
-      normNuevos.push([normalizarDistrito_(dist[i][0])]);
-      conNorm++;
-    } else {
-      normNuevos.push([actual]);
-    }
+    if (tieneId && (actual === '' || actual === null)) { normNuevos.push([normalizarDistrito_(dist[i][0])]); conNorm++; }
+    else normNuevos.push([actual]);
   }
- 
-  sheet.getRange(RC.FILA_DATOS, RC.ULT_MANT, n, 1).setFormulas(formulas);
-  sheet.getRange(RC.FILA_DATOS, RC.ULT_VISITA, n, 1).setFormulas(formulas);
   sheet.getRange(RC.FILA_DATOS, RC.DIST_NORM, n, 1).setValues(normNuevos);
- 
-  var msg = 'Listo: fórmulas de P y V repuestas en ' + conFormula + ' filas; DISTRITO_NORM completado en ' + conNorm + ' filas.';
+
+  var msg = 'Listo: fórmulas P/Q/S/V repuestas en ' + reparadas.length + ' fila(s)' +
+    (reparadas.length ? ' (' + reparadas.slice(0, 30).join(', ') + (reparadas.length > 30 ? '…' : '') + ')' : '') +
+    '; DISTRITO_NORM completado en ' + conNorm + ' fila(s).' + (modelo < 0 ? ' Ojo: no había fila sana para copiar, se usaron las fórmulas de respaldo.' : '');
   Logger.log(msg);
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* ejecutado desde el editor */ }
+  return msg;
 }
- 
+
 // ============================================================
 // MÓDULO 4 — SALIDA DE ALMACÉN
 // Escribe en hoja: SALIDA_Almacen
