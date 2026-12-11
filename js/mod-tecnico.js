@@ -52,7 +52,7 @@
       return it.estado !== 'rechazado' && A.fechaLima(new Date(it.creado).toISOString()) === hoy &&
         it.ref && it.ref.equipo && it.ref.equipo.id === eq.id && it.ref.equipo.cambios && it.ref.equipo.cambios.ultVisita;
     });
-    if (yaHoy) av.push('<b>' + ui.esc(eq.id) + '</b> ya tiene una visita registrada <b>hoy</b>. ¿Es una segunda visita real?');
+    if (yaHoy) av.push('<b>' + ui.esc(eq.id) + '</b> ya tiene una visita registrada <b>hoy</b>. Si la registraste tú, no se aceptará otra (una visita por equipo, día y técnico).');
     var m = A.modelo(vista, eq.modelo);
     if (m && m.tanque) {
       if (llegada > m.tanque) av.push('Al llegar (' + llegada + ' ml) es más de lo que cabe en el tanque del ' + ui.esc(m.codigo) + ' (' + m.tanque + ' ml).');
@@ -314,7 +314,7 @@
             f.select('cierre', 'Estado al cerrar', ESTADOS_CIERRE, { req: true }),
             f.select('seguimiento', 'Seguimiento', SEGUIMIENTO)),
           f.area('obs', 'Observaciones', { ph: 'Notas para Operaciones o el próximo técnico' }),
-          f.foto('foto', 'Foto', { camara: true, titulo: 'Foto del problema o la solución', sub: 'Recomendada en severidad media y alta' }),
+          f.foto('foto', 'Foto', { camara: true, req: function () { return c.estado.mant === 'Sí'; }, titulo: 'Foto del problema o la solución', sub: 'Obligatoria si cuenta como mantenimiento' }),
         ]),
       ];
     },

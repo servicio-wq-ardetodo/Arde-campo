@@ -283,6 +283,8 @@ function getOrCreateFotoFolder_() {
 // ============================================================
 function registrarIncidenciaComercial(data) {
   try {
+    var chk = validarEquipoCliente_(data);
+    if (chk) return chk;
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sh = ss.getSheetByName(SHEET_INCIDENCIAS);
     if (!sh) return { ok: false, mensaje: 'No se encontró la hoja INCIDENCIAS' };
@@ -375,7 +377,7 @@ function registrarSolicitudInstalacion(data) {
           data.nombreComercial || '',      // C
           data.cliente || '',              // D
           data.contacto || '',             // E
-          data.telefono || '',             // F
+          telefonoTexto_(data.telefono),   // F (como texto: '+51 9…' no se toma como fórmula)
           sede.direccion || '',            // G
           sede.distrito || '',             // H
           data.industria || '',            // I
@@ -429,6 +431,8 @@ function registrarSolicitudInstalacion(data) {
 // ============================================================
 function registrarSolicitudRetiro(data) {
   try {
+    var chk = validarEquipoCliente_(data);
+    if (chk) return chk;
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sh = ensureSheet_(ss, SHEET_RETIRO, HEADERS_RETIRO);
  
@@ -459,6 +463,8 @@ function registrarSolicitudRetiro(data) {
 // ============================================================
 function registrarSolicitudCambio(data) {
   try {
+    var chk = validarEquipoCliente_(data);
+    if (chk) return chk;
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sh = ss.getSheetByName(SHEET_CAMBIO);
     if (!sh) return { ok: false, mensaje: 'No se encontró la hoja ' + SHEET_CAMBIO };
@@ -495,6 +501,8 @@ function registrarSolicitudCambio(data) {
 // ============================================================
 function registrarSolicitudTraslado(data) {
   try {
+    var chk = validarEquipoCliente_(data);
+    if (chk) return chk;
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var sh = ensureSheet_(ss, SHEET_TRASLADO, HEADERS_TRASLADO);
  
@@ -683,4 +691,26 @@ function retirarDemo(data) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// Teléfono siempre como texto (el apóstrofo inicial no se ve en la hoja)
+function telefonoTexto_(t) {
+  t = String(t || '').trim();
+  return t ? "'" + t : '';
+}
+
+// El ID de equipo debe existir en REF_Clientes (activo o inactivo) y pertenecer al cliente:
+// el cliente que se graba es SIEMPRE el de REF_Clientes para ese ID (no el que se escribió).
+function validarEquipoCliente_(data) {
+  var id = String(data.idEquipo || '').trim().toUpperCase();
+  if (!/^EQP-\d+$/.test(id)) return { ok: false, mensaje: 'Elige el equipo de la lista (código EQP-XXX).' };
+  var eq = getEquiposComercial_().filter(function(e){ return String(e.id).trim().toUpperCase() === id; })[0];
+  if (!eq) return { ok: false, mensaje: 'El equipo ' + id + ' no está activo en REF_Clientes. Revisa el código.' };
+  var norm = function(x){ return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); };
+  if (data.cliente && norm(data.cliente) !== norm(eq.cliente)) {
+    return { ok: false, mensaje: 'El equipo ' + id + ' pertenece a "' + eq.cliente + '", no a "' + data.cliente + '". Elige el equipo correcto del cliente.' };
+  }
+  data.idEquipo = id;
+  data.cliente = eq.cliente;
+  return null;
 }

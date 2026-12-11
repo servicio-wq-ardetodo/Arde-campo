@@ -226,13 +226,14 @@ function formulaRespaldoRef_(col, fila) {
 function filaModeloRef_(sheet, evitar) {
   var last = sheet.getLastRow();
   if (last < RC.FILA_DATOS) return -1;
-  var n = Math.min(last - RC.FILA_DATOS + 1, 400);
+  var n = last - RC.FILA_DATOS + 1;
   var f = sheet.getRange(RC.FILA_DATOS, 16, n, 7).getFormulas(); // P..V
-  for (var i = 0; i < n; i++) {
-    var fila = RC.FILA_DATOS + i;
-    if (fila === evitar) continue;
-    if (f[i][0] && f[i][1] && f[i][3] && f[i][6]) return fila;
-  }
+  var sana = function(i){ return f[i][0] && f[i][1] && f[i][3] && f[i][6]; };
+  // 1° la fila sana más cercana HACIA ARRIBA de la fila destino (la "fila de arriba")
+  var desde = evitar > 0 ? Math.min(evitar - RC.FILA_DATOS - 1, n - 1) : n - 1;
+  for (var i = desde; i >= 0; i--) if (RC.FILA_DATOS + i !== evitar && sana(i)) return RC.FILA_DATOS + i;
+  // 2° cualquier fila sana
+  for (var j = 0; j < n; j++) if (RC.FILA_DATOS + j !== evitar && sana(j)) return RC.FILA_DATOS + j;
   return -1;
 }
 
@@ -298,50 +299,206 @@ function moverEquipoAHistorial_(ss, idEquipo, fechaRetiro, detalle) {
 // Escribe en hoja: REGISTRO_Campo
 // ============================================================
  
+// ============================================================
+// REGISTRO_Campo · escritura por NOMBRE de encabezado
+// Estructura (no se cambia): fila 5 grupos, fila 6 encabezados, datos desde la 7.
+// Columna A vacía. La app escribe SOLO estas columnas (buscadas por su encabezado):
+//   FECHA VISITA · TÉCNICO · ID EQUIPO · CLIENTE · LOCAL · MODELO EQUIPO · TIPO ESPACIO ·
+//   Distrito · NIVEL AL LLEGAR (ml) · RECARGA AGREGADA (ml) · NIVEL AL SALIR (ml) ·
+//   DÍAS DESDE ÚLTIMA VISITA · Fragancia · M² APROX (solo número) ·
+//   SI (cambió fragancia) · No (no cambió) · Nueva fragancia · OBSERVACIONES · LINK FOTO
+// NUNCA escribe en ¿CONSUMIÓ EN EL PERÍODO? ni en ninguna celda que ya tenga fórmula:
+// esas fórmulas se copian de la fila de arriba.
+// ============================================================
+var RCAMPO = { FILA_ENCABEZADO: 6, FILA_DATOS: 7 };
+var RCAMPO_COLUMNAS = {
+  fecha: 'FECHA VISITA', tecnico: 'TECNICO', id: 'ID EQUIPO', cliente: 'CLIENTE LOCAL', modelo: 'MODELO EQUIPO',
+  espacio: 'TIPO ESPACIO', distrito: 'DISTRITO', llegada: 'NIVEL AL LLEGAR ML', recarga: 'RECARGA AGREGADA ML',
+  salida: 'NIVEL AL SALIR ML', dias: 'DIAS DESDE ULTIMA VISITA', fragancia: 'FRAGANCIA', consumio: 'CONSUMIO EN EL PERIODO',
+  m2: 'M2 APROX', si: 'SI', no: 'NO', nueva: 'NUEVA FRAGANCIA', obs: 'OBSERVACIONES', foto: 'LINK FOTO',
+};
+var RCAMPO_OBLIGATORIAS = ['fecha', 'tecnico', 'id', 'llegada', 'recarga', 'salida', 'fragancia', 'si', 'no', 'nueva', 'obs', 'foto'];
+
+function normEnc_(s) {
+  return String(s == null ? '' : s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/²/g, '2').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// { clave: número de columna } leyendo la fila 6. Falla si falta una columna obligatoria.
+function mapaRegistroCampo_(sheet) {
+  var cab = sheet.getRange(RCAMPO.FILA_ENCABEZADO, 1, 1, sheet.getLastColumn()).getValues()[0].map(normEnc_);
+  var m = {};
+  Object.keys(RCAMPO_COLUMNAS).forEach(function(k){
+    var i = cab.indexOf(RCAMPO_COLUMNAS[k]);
+    if (i !== -1) m[k] = i + 1;
+  });
+  var faltan = RCAMPO_OBLIGATORIAS.filter(function(k){ return !m[k]; });
+  if (faltan.length) throw new Error('REGISTRO_Campo: no encontré los encabezados ' + faltan.map(function(k){ return '"' + RCAMPO_COLUMNAS[k] + '"'; }).join(', ') + ' en la fila 6');
+  return m;
+}
+
+// Solo el código del modelo: "A320 - Principal" / "A320 | Principal" → "A320"
+function soloModelo_(m) {
+  return String(m || '').split(/\s*[-|·]\s+|\s+[-|·]\s*/)[0].trim();
+}
+
+function numeroCampo_(v, nombre) {
+  if (v === '' || v === null || v === undefined) throw new Error(nombre + ' es obligatorio');
+  var n = Number(String(v).replace(',', '.'));
+  if (!isFinite(n) || n < 0) throw new Error(nombre + ' debe ser un número');
+  return n;
+}
+
+// Última fila con ID EQUIPO (no getLastRow: puede haber fórmulas arrastradas hacia abajo)
+function ultimaFilaConId_(sheet, colId) {
+  var last = sheet.getLastRow();
+  if (last < RCAMPO.FILA_DATOS) return RCAMPO.FILA_ENCABEZADO;
+  var ids = sheet.getRange(RCAMPO.FILA_DATOS, colId, last - RCAMPO.FILA_DATOS + 1, 1).getValues();
+  for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]).trim() !== '') return RCAMPO.FILA_DATOS + i;
+  return RCAMPO.FILA_ENCABEZADO;
+}
+
+// ¿Ya hay una visita del mismo equipo, mismo día y mismo técnico?
+function visitaDuplicada_(sheet, m, id, fecha, tecnico) {
+  var last = ultimaFilaConId_(sheet, m.id);
+  if (last < RCAMPO.FILA_DATOS) return -1;
+  var desde = Math.max(RCAMPO.FILA_DATOS, last - 1500);
+  var n = last - desde + 1;
+  var dia = Utilities.formatDate(fecha, 'America/Lima', 'yyyy-MM-dd');
+  var F = sheet.getRange(desde, m.fecha, n, 1).getValues(), C = sheet.getRange(desde, m.tecnico, n, 1).getValues(), D = sheet.getRange(desde, m.id, n, 1).getValues();
+  var t = normEnc_(tecnico), e = String(id).trim().toUpperCase();
+  for (var i = n - 1; i >= 0; i--) {
+    if (String(D[i][0]).trim().toUpperCase() !== e) continue;
+    if (normEnc_(C[i][0]) !== t) continue;
+    var f = F[i][0];
+    if (esFecha_(f) && Utilities.formatDate(f, 'America/Lima', 'yyyy-MM-dd') === dia) return desde + i;
+  }
+  return -1;
+}
+
 /**
  * Registra una visita en REGISTRO_Campo y aplica en REF_Clientes los cambios
- * propios de un mantenimiento (fragancia nueva y PRÓX. MANTENIM.).
- * La usan tres módulos: Mantenimiento, Instalación e Incidencias (cuando la
- * visita también cuenta como mantenimiento).
- * Orden de columnas de REGISTRO_Campo (A..Q):
- * TIMESTAMP | FECHA_VISITA | TECNICO | ID_EQUIPO | CLIENTE | MODELO |
- * TIPO_ESPACIO | DISTRITO | NIVEL_LLEGADA | RECARGA | NIVEL_SALIDA |
- * DIAS_DESDE_ULT_VISITA | FRAGANCIA | CAMBIO_FRAGANCIA | NUEVA_FRAGANCIA |
- * OBSERVACIONES | URL_FOTO
+ * propios de un mantenimiento (fragancia nueva). La usan Mantenimiento,
+ * Instalación e Incidencias (cuando la visita también cuenta como mantenimiento).
+ * Devuelve el número de fila escrita. Lanza un error con mensaje claro si algo no cumple.
  */
 function registrarVisitaCampo_(ss, data, urlFoto) {
   var sheet = ss.getSheetByName(CONFIG.SHEETS.REGISTRO_CAMPO);
   if (!sheet) throw new Error('No se encontró la hoja: ' + CONFIG.SHEETS.REGISTRO_CAMPO);
- 
-  var llegada = Number(data.nivelLlegada) || 0;
-  var recarga = Number(data.recarga) || 0;
-  var fila = [
-    new Date(),
-    getNowLima(),
-    data.tecnico       || '',
-    data.idEquipo      || '',
-    data.cliente       || '',
-    data.modelo        || '',
-    data.tipoEspacio   || '',
-    data.distrito      || '',
-    llegada,
-    recarga,
-    llegada + recarga,                    // NIVEL_SALIDA = llegada + recarga
-    Number(data.diasUltVisita) || 0,
-    data.fragancia     || '',
-    data.cambioFragancia || 'No',         // 'Sí' o 'No'
-    data.nuevaFragancia || '',            // solo si cambioFragancia = 'Sí'
-    data.observaciones || '',
-    urlFoto || '',
-  ];
-  sheet.appendRow(fila);
- 
-  if (data.cambioFragancia === 'Sí' && data.nuevaFragancia && data.idEquipo) {
-    actualizarFraganciaEnRefClientes(ss, data.idEquipo, data.nuevaFragancia);
+  var m = mapaRegistroCampo_(sheet);
+
+  // ── Validaciones ──
+  var tecnico = String(data.tecnico || '').trim();
+  var id = String(data.idEquipo || '').trim().toUpperCase();
+  if (!tecnico) throw new Error('Falta el técnico');
+  if (!/^EQP-\d+$/.test(id)) throw new Error('ID de equipo inválido: "' + id + '" (formato EQP-XXX)');
+  var llegada = numeroCampo_(data.nivelLlegada, 'Nivel al llegar');
+  var recarga = numeroCampo_(data.recarga, 'Recarga');
+  if (!urlFoto) throw new Error('Falta la foto de la visita');
+  var fecha = ahora_();
+  var cambio = data.cambioFragancia === 'Sí' && data.nuevaFragancia;
+
+  // ── No duplicar: mismo equipo + mismo día + mismo técnico ──
+  var dup = visitaDuplicada_(sheet, m, id, fecha, tecnico);
+  if (dup !== -1) {
+    var e = new Error('Ya existe una visita de ' + id + ' hoy registrada por ' + tecnico + ' (fila ' + dup + ' de REGISTRO_Campo). No se creó otra.');
+    e.duplicada = true;
+    throw e;
   }
-  actualizarProximoMantenimiento(ss, data.idEquipo);
+
+  // ── Fila nueva: después de la última fila con ID ──
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var fila = ultimaFilaConId_(sheet, m.id) + 1;
+    if (fila > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 10);
+    var ancho = sheet.getLastColumn();
+    var formulasFila = sheet.getRange(fila, 1, 1, ancho).getFormulas()[0];
+    var arriba = fila - 1 >= RCAMPO.FILA_DATOS ? sheet.getRange(fila - 1, 1, 1, ancho).getFormulas()[0] : [];
+
+    var valores = {
+      fecha: fecha,
+      tecnico: tecnico,
+      id: id,
+      cliente: data.cliente || '',
+      modelo: soloModelo_(data.modelo),
+      espacio: data.tipoEspacio || '',
+      distrito: data.distrito || '',
+      llegada: llegada,
+      recarga: recarga,
+      salida: llegada + recarga,
+      dias: (data.diasUltVisita === '' || data.diasUltVisita == null || !isFinite(Number(data.diasUltVisita))) ? '' : Number(data.diasUltVisita),
+      fragancia: data.fragancia || '',
+      m2: (data.m2 !== '' && data.m2 != null && isFinite(Number(data.m2)) && Number(data.m2) > 0) ? Number(data.m2) : '',
+      si: cambio ? 'SI' : '',
+      no: cambio ? '' : 'No',
+      nueva: cambio ? data.nuevaFragancia : '',
+      obs: data.observaciones || '',
+      foto: urlFoto,
+    };
+    Object.keys(valores).forEach(function(k){
+      var col = m[k];
+      if (!col) return;                                   // columna opcional que no existe
+      if (formulasFila[col - 1]) return;                  // la celda ya tiene fórmula → se respeta
+      if (k === 'm2' && valores[k] === '') return;        // M²: solo si hay un número
+      sheet.getRange(fila, col).setValue(valores[k]);
+    });
+    // ¿CONSUMIÓ EN EL PERÍODO? y cualquier otra columna calculada que la fila de arriba tenga
+    // y que la app no escribió: se copia la fórmula de arriba (ajusta el número de fila)
+    var escritas = {};
+    Object.keys(valores).forEach(function(k){ if (m[k]) escritas[m[k]] = true; });
+    for (var c = 1; c <= ancho; c++) {
+      if (escritas[c] || formulasFila[c - 1] || !arriba[c - 1]) continue;
+      sheet.getRange(fila - 1, c).copyTo(sheet.getRange(fila, c), SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+    }
+    if (m.consumio && !formulasFila[m.consumio - 1] && !arriba[m.consumio - 1]) {
+      // Sin fila de arriba con fórmula: fórmula estándar de la hoja
+      var r = fila;
+      sheet.getRange(fila, m.consumio).setFormula('=IF($D' + r + '="","",IF(AND($I' + r + '="",$K' + r + '=""),"Sin dato",IF($I' + r + '=0,"Sí",IF($K' + r + '=$I' + r + ',"No","Sí"))))');
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+
+  if (cambio && data.idEquipo) actualizarFraganciaEnRefClientes(ss, id, data.nuevaFragancia);
+  actualizarProximoMantenimiento(ss, id);
+  return fila;
 }
- 
+
+/**
+ * PRUEBA (▶ probarRegistroCampo desde el editor): escribe una visita de prueba con el
+ * mismo código que usa la app, muestra en el registro qué quedó en cada columna y
+ * BORRA la fila al final. No toca nada más.
+ */
+function probarRegistroCampo() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName(CONFIG.SHEETS.REGISTRO_CAMPO);
+  var m = mapaRegistroCampo_(sheet);
+  var fila = registrarVisitaCampo_(ss, {
+    tecnico: 'PRUEBA APP', idEquipo: 'EQP-999', cliente: 'PRUEBA · NO USAR', modelo: 'A320 - Principal',
+    tipoEspacio: 'Principal', distrito: 'Miraflores, Lima', nivelLlegada: 100, recarga: 200, diasUltVisita: 30,
+    fragancia: 'Fragancia de prueba', cambioFragancia: 'No', observaciones: 'Fila de prueba de la app (se borra sola)',
+  }, 'https://drive.google.com/prueba');
+  var ancho = sheet.getLastColumn();
+  var cab = sheet.getRange(RCAMPO.FILA_ENCABEZADO, 1, 1, ancho).getValues()[0];
+  var val = sheet.getRange(fila, 1, 1, ancho).getDisplayValues()[0];
+  var frm = sheet.getRange(fila, 1, 1, ancho).getFormulas()[0];
+  var out = ['Fila de prueba: ' + fila];
+  for (var c = 0; c < ancho; c++) {
+    if (!cab[c] && !val[c]) continue;
+    out.push(String.fromCharCode(65 + (c < 26 ? c : 0)) + (c >= 26 ? '+' : '') + ' ' + (cab[c] || '(sin encabezado)') + ' = ' + (val[c] || '—') + (frm[c] ? '   [fórmula]' : ''));
+  }
+  var ok = val[m.obs - 1] && val[m.foto - 1] === 'https://drive.google.com/prueba' && !val[m.si - 1] && val[m.no - 1] === 'No' &&
+    val[m.modelo - 1] === 'A320' && (!m.consumio || frm[m.consumio - 1]);
+  out.push(ok ? '✅ TODO OK: observación en OBSERVACIONES, link en LINK FOTO, SI vacío / No="No", modelo sin sufijo, ¿CONSUMIÓ? con fórmula.'
+              : '❌ Revisar: algo no quedó donde debía (ver arriba).');
+  sheet.deleteRow(fila);
+  out.push('Fila de prueba borrada.');
+  Logger.log(out.join('\n'));
+  return out.join('\n');
+}
+
 /**
  * Llamado desde el cliente (HTML) al enviar el formulario de mantenimiento.
  */
@@ -356,6 +513,8 @@ function registrarMantenimiento(data) {
     return { ok: true, mensaje: 'Mantenimiento registrado correctamente.' };
   } catch (e) {
     Logger.log('Error en registrarMantenimiento: ' + e.toString());
+    // Duplicado o dato inválido: se rechaza con el motivo (no se reintenta)
+    if (e.duplicada || /obligatorio|inválido|Falta|debe ser/.test(e.message)) return { ok: false, mensaje: e.message };
     return { ok: false, mensaje: 'Error: ' + e.toString() };
   }
 }
@@ -480,6 +639,13 @@ function registrarInstalacion(data) {
     if (filaEquipoEnRef_(sheet, idEquipo) !== -1) {
       return { ok: false, mensaje: idEquipo + ' ya existe en REF_Clientes. Revisa el número del equipo.' };
     }
+    if (idEnHistorialRetiros_(ss, idEquipo)) {
+      return { ok: false, mensaje: idEquipo + ' ya se usó en un equipo retirado (Historial de Retiros). Usa otro número.' };
+    }
+    // La foto es obligatoria (es el LINK FOTO de la visita en REGISTRO_Campo)
+    if (!data.fotoEquipoBase64 && !data.fotoFrascoBase64) {
+      return { ok: false, mensaje: 'Falta la foto del equipo instalado.' };
+    }
  
     let urlFotoEquipo = '';
     let urlFotoFrasco = '';
@@ -516,7 +682,7 @@ function registrarInstalacion(data) {
       data.tipoServicio  || '',                   // T  TIPO_CONTRATO (Contrato / Demo / Autogestionado)
       '',                                         // U  FECHA DE RETIRO
       '',                                         // V  ÚLT. VISITA      → fórmula (se copia abajo)
-      getNowLima(),                               // W  TIMESTAMP_INSTALACION
+      ahora_(),                                   // W  TIMESTAMP_INSTALACION (fecha real)
       data.tecnico       || '',                   // X  TECNICO
       urlFotoEquipo,                              // Y  URL_FOTO_EQUIPO
       urlFotoFrasco,                              // Z  URL_FOTO_FRASCO
@@ -535,11 +701,11 @@ function registrarInstalacion(data) {
     try {
       registrarVisitaCampo_(ss, {
         tecnico: data.tecnico, idEquipo: idEquipo, cliente: data.cliente, modelo: modeloFinal,
-        tipoEspacio: data.tipoEspacio, distrito: data.distrito,
+        tipoEspacio: data.tipoEspacio, distrito: data.distrito, m2: data.m2,
         nivelLlegada: 0, recarga: Number(data.fraganciaAplicadaMl) || 0, diasUltVisita: 0,
         fragancia: data.fragancia, cambioFragancia: 'No', nuevaFragancia: '',
         observaciones: 'Instalación' + (data.observaciones ? ' · ' + data.observaciones : ''),
-      }, urlFotoEquipo);
+      }, urlFotoEquipo || urlFotoFrasco);
     } catch (eCampo) {
       avisoCampo = ' Ojo: no se pudo registrar la visita en REGISTRO_Campo (' + eCampo.message + ').';
     }
@@ -628,6 +794,7 @@ function registrarMantenimientoDesdeIncidencia_(ss, data, urlFoto) {
     }, urlFoto);
     return ' También quedó registrado como mantenimiento.';
   } catch (e) {
+    if (e.duplicada) return ' Ojo: no se registró como mantenimiento porque ' + e.message.charAt(0).toLowerCase() + e.message.slice(1);
     return ' Ojo: no se pudo registrar el mantenimiento en REGISTRO_Campo (' + e.message + ').';
   }
 }
@@ -1264,4 +1431,17 @@ function registrarTraslado(data) {
     Logger.log('Error en registrarTraslado: ' + e.toString());
     return { ok: false, mensaje: 'Error: ' + e.toString() };
   }
+}
+
+// ¿El ID ya existe en "Historial de Retiros"? (columna B: EQP-XXX o RET-EQP-XXX)
+function idEnHistorialRetiros_(ss, idEquipo) {
+  var h = ss.getSheetByName(CONFIG.SHEETS.HIST_RETIROS);
+  if (!h || h.getLastRow() < 2) return false;
+  var buscado = String(idEquipo).trim().toUpperCase();
+  var ids = h.getRange(1, 2, h.getLastRow(), 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    var v = String(ids[i][0]).trim().toUpperCase().replace(/^RET-/, '');
+    if (v === buscado) return true;
+  }
+  return false;
 }
