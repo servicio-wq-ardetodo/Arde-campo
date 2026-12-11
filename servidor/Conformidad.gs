@@ -85,10 +85,13 @@ function htmlCargo_(numero, fecha, modulo, c, datos, res, usuario) {
 
   var fotos = [];
   Object.keys(datos).forEach(function(k){
-    if (/^foto.*Base64$/.test(k) && datos[k] && fotos.length < 2) {
+    if (/^foto.*Base64$/.test(k) && datos[k] && fotos.length < 4) {
       var mime = datos[k.replace('Base64', 'Mime')] || 'image/jpeg';
       if (/^image\//.test(mime)) fotos.push('data:' + mime + ';base64,' + datos[k]);
     }
+  });
+  (datos.fotosExtra || []).forEach(function(x){
+    if (x && x.b64 && fotos.length < 4 && /^image\//.test(x.mime || 'image/jpeg')) fotos.push('data:' + (x.mime || 'image/jpeg') + ';base64,' + x.b64);
   });
 
   var h = [];
@@ -131,8 +134,11 @@ function htmlCargo_(numero, fecha, modulo, c, datos, res, usuario) {
 
   if (fotos.length) {
     h.push('<div class="sec">Evidencia</div><table><tr>');
-    fotos.forEach(function(src){ h.push('<td style="width:50%;padding:4px"><img src="' + src + '" style="width:100%;max-height:260px"></td>'); });
-    if (fotos.length === 1) h.push('<td></td>');
+    fotos.forEach(function(src, i){
+      if (i && i % 2 === 0) h.push('</tr><tr>');   // dos fotos por fila
+      h.push('<td style="width:50%;padding:4px"><img src="' + src + '" style="width:100%;max-height:260px"></td>');
+    });
+    if (fotos.length % 2 === 1) h.push('<td></td>');
     h.push('</tr></table>');
   }
 

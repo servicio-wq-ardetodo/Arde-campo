@@ -322,6 +322,17 @@
     });
   };
   A.base64 = function (foto) { return foto && foto.dataUrl ? foto.dataUrl.split(',')[1] : ''; };
+  // Fotos adicionales de uno o varios campos → [{b64, mime, nombre}] para el servidor
+  A.MAX_FOTOS = 5;
+  A.fotosExtra = function (estado) {
+    var out = [];
+    Array.prototype.slice.call(arguments, 1).forEach(function (k) {
+      (estado && estado[k + 'Mas'] || []).forEach(function (x) {
+        if (x && x.dataUrl) out.push({ b64: A.base64(x), mime: x.mime || 'image/jpeg', nombre: x.nombre || 'foto.jpg' });
+      });
+    });
+    return out;
+  };
 
   // ── Utilidades de fecha y catálogo ──
   A.hoyLima = function () {

@@ -469,6 +469,13 @@ select.ctl {
 .photo-src { display: flex; gap: 8px; margin-top: 8px; }
 .photo-btn { flex: 1; min-height: 40px; border: 1.5px solid var(--line); background: var(--card); border-radius: 10px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
 .photo-btn:active { background: var(--line-2); }
+.photo-btn:disabled { opacity: .45; cursor: default; }
+.photo-src[data-n] { flex-wrap: wrap; }
+.photo-src[data-n]::after { content: attr(data-n); flex-basis: 100%; text-align: center; font-size: 12px; color: var(--ink-3, #5F6875); }
+.photo-mas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pm-item { position: relative; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 1.5px solid var(--line); }
+.pm-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pm-x { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(17,24,39,.72); color: #fff; font-size: 12px; line-height: 24px; padding: 0; cursor: pointer; }
 
 /* Ruta del supervisor */
 .ruta-item { cursor: default; }

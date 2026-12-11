@@ -253,6 +253,11 @@ function registrarVisitaSupervision(d) {
         archivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
         urlFoto = archivo.getUrl();
       } catch (e) { Logger.log('Foto visita: ' + e); }
+      urlFoto = linksFotos_(urlFoto, d.fotosExtra, numero + ' · ' + limpiarNombre_(d.cliente), function(b64, mime, nombre){
+        var a = subcarpeta_(DriveApp.getRootFolder(), SUP.CF_CARPETA_FOTOS).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, nombre));
+        a.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        return a.getUrl();
+      });
     }
 
     var cfOk = '';

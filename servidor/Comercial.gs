@@ -366,6 +366,7 @@ function registrarSolicitudInstalacion(data) {
         var urlFoto = '';
         if (eq.fotoBase64) {
           urlFoto = guardarFoto_(eq.fotoBase64, eq.fotoMime, eq.fotoNombre);
+          urlFoto = linksFotos_(urlFoto, eq.fotosExtra, 'INST_LUGAR', guardarFoto_);
         }
         var esDemo = sede.tipoServicio === 'Demo';
         // El monto pagado va solo en la primera fila con pago del ticket (para no sumarlo dos veces)

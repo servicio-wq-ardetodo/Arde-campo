@@ -192,7 +192,7 @@
           equipos: s.equipos.map(function (q) {
             total++;
             return { modelo: q.modelo === 'otro' ? (q.modeloOtro || 'OTRO') : q.modelo, fragancia: q.frag || '',
-              fotoBase64: A.base64(q.foto), fotoMime: q.foto && q.foto.mime, fotoNombre: q.foto && q.foto.nombre };
+              fotoBase64: A.base64(q.foto), fotoMime: q.foto && q.foto.mime, fotoNombre: q.foto && q.foto.nombre, fotosExtra: A.fotosExtra(q, 'foto') };
           }),
         };
       });

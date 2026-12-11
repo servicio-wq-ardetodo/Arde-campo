@@ -139,7 +139,7 @@
           nivelLlegada: ll, recarga: rc, nivelSalida: ll + rc, diasUltVisita: A.diasDesde(x.ultVisita) || 0,
           fragancia: x.fragancia, cambioFragancia: e.cambio, nuevaFragancia: e.cambio === 'Sí' ? e.nuevaFrag : '',
           observaciones: e.obs || '',
-          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre,
+          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre, fotosExtra: A.fotosExtra(e, 'foto'),
         },
       };
     },
@@ -241,6 +241,7 @@
           filaProgramada: x ? x.fila : '', ticket: x ? x.ticket : '',
           fotoEquipoBase64: A.base64(e.fotoEq), fotoEquipoMime: e.fotoEq && e.fotoEq.mime,
           fotoFrascoBase64: A.base64(e.fotoFr), fotoFrascoMime: e.fotoFr && e.fotoFr.mime,
+          fotosExtra: A.fotosExtra(e, 'fotoEq', 'fotoFr'),
         },
       };
     },
@@ -344,7 +345,7 @@
           fraganciaEquipo: x.fragancia, tipoIncidencia: x.tipoIncidencia, nuevaFragancia: x.nuevaFragancia, tipoOtro: x.otroTipo,
           severidad: e.sev, descripcion: e.desc, accionTomada: e.accion || '', estadoCierre: e.cierre, seguimiento: e.seguimiento || '',
           observaciones: e.obs || '', filaProgramada: x.fila,
-          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre,
+          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre, fotosExtra: A.fotosExtra(e, 'foto'),
           aplicoFragancia: e.aplico, mlAplicados: e.aplico === 'Sí' ? n(e.ml) : 0, cuentaMantenimiento: e.mant,
           nivelLlegada: mant ? n(e.llegada) : '', diasUltVisita: A.diasDesde(eq.ultVisita) || 0, tipoEspacio: eq.espacio || '',
           mantCambioFragancia: mant ? e.cambio : '', mantNuevaFragancia: mant && e.cambio === 'Sí' ? e.nuevaFrag : '',
@@ -398,7 +399,7 @@
         datos: {
           tipoSalida: e.tipo, destino: e.destino, fragancia: conFrag ? e.frag : '', volumenMl: conFrag ? n(e.vol) : '',
           idEquipo: conEq ? x.id : '', cliente: x.cliente || '', modelo: x.modelo || '', distrito: x.distrito || '', fraganciaEquipo: x.fragancia || '',
-          observaciones: e.obs || '', fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime,
+          observaciones: e.obs || '', fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotosExtra: A.fotosExtra(e, 'foto'),
         },
       };
     },
@@ -439,7 +440,7 @@
         ref: { programado: { modulo: 'retiro', ticket: r.ticket, fila: r.fila }, quitarEquipo: r.idEquipo },
         datos: { ticket: r.ticket, idEquipo: r.idEquipo, cliente: r.cliente, modelo: r.modelo, direccion: r.direccion, distrito: r.distrito,
           motivo: r.motivo, observaciones: e.obs || '', filaProgramada: r.fila,
-          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre },
+          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre, fotosExtra: A.fotosExtra(e, 'foto') },
       };
     },
   };

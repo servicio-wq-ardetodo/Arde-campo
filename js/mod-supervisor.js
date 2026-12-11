@@ -335,7 +335,7 @@
             mejora: e.cfMejora || '', percibido: e.cfPercibido, ubicacion: e.cfUbicacion || '', factores: (e.cfFactores || []).join(', '), obsTec: e.cfObsTec || '',
           } : null,
           rutaFila: parada ? parada.fila : '', rutaCliente: parada ? parada.cliente : '',
-          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre,
+          fotoBase64: A.base64(e.foto), fotoMime: e.foto && e.foto.mime, fotoNombre: e.foto && e.foto.nombre, fotosExtra: A.fotosExtra(e, 'foto'),
         },
       };
     },

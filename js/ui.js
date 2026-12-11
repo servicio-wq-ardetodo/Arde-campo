@@ -297,21 +297,31 @@
       return marco(k, etiqueta, o.req, cont, o.hint);
     };
 
-    // Foto con compresión. Guarda {dataUrl, mime, nombre, kb} en estado[k]
+    // Foto con compresión. Guarda {dataUrl, mime, nombre, kb} en estado[k] (la principal)
+    // y, si el campo es de fotos, las adicionales en estado[k + 'Mas'] (lista). Máximo A.MAX_FOTOS en total.
+    // o.varias === false → una sola foto (vouchers, capturas, PDF).
     f.foto = function (k, etiqueta, o) {
       o = o || {};
       var accept = o.accept || 'image/*';
       var soloImagen = accept === 'image/*';
-      // Dos caminos: cámara (abre la cámara directo) y galería (elige una foto o archivo guardado)
+      var varias = soloImagen && o.varias !== false;
+      var MAX = A.MAX_FOTOS || 5;
+      var kMas = k + 'Mas';
+      // Dos caminos: cámara (abre la cámara directo) y galería (elige una o varias fotos guardadas)
       var inputCam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', 'aria-label': (etiqueta || 'Foto') + ': tomar foto' });
       var inputGal = h('input', { type: 'file', accept: accept, 'aria-label': (etiqueta || 'Foto') + ': elegir de la galería' });
+      if (varias) inputGal.multiple = true;
       var enCaja = o.camara ? inputCam : inputGal;    // tocar el recuadro hace lo de siempre
       var fuera = o.camara ? inputGal : inputCam;
       fuera.style.display = 'none';
       var caja = h('div', { class: 'photo' });
-      var botones = h('div', { class: 'photo-src' },
-        h('button', { type: 'button', class: 'photo-btn', onclick: function () { inputCam.click(); } }, '📷 Tomar foto'),
-        h('button', { type: 'button', class: 'photo-btn', onclick: function () { inputGal.click(); } }, soloImagen ? '🖼️ Elegir de galería' : '📎 Galería o archivo'));
+      var reemplazar = false;                          // true = el próximo archivo cambia la principal
+      var btnCam = h('button', { type: 'button', class: 'photo-btn', onclick: function () { reemplazar = false; inputCam.click(); } });
+      var btnGal = h('button', { type: 'button', class: 'photo-btn', onclick: function () { reemplazar = false; inputGal.click(); } });
+      var botones = h('div', { class: 'photo-src' }, btnCam, btnGal);
+      var tira = h('div', { class: 'photo-mas' });
+      function extras() { return estado[kMas] || []; }
+      function total() { return (estado[k] ? 1 : 0) + extras().length; }
       function pintar() {
         var v = estado[k];
         caja.className = 'photo' + (v ? ' set' : '');
@@ -322,28 +332,65 @@
           h('b', { text: v ? (o.listo || 'Foto lista') + ' ✓' : (o.titulo || 'Tomar foto') }),
           h('small', { text: v ? (v.nombre + ' · ' + v.kb + ' KB · tocar para cambiar') : (o.sub || '') })));
         caja.appendChild(enCaja);
+        // Fotos adicionales
+        tira.innerHTML = '';
+        extras().forEach(function (x, i) {
+          tira.appendChild(h('div', { class: 'pm-item' },
+            h('img', { src: x.dataUrl, alt: 'Foto ' + (i + 2) }),
+            h('button', { type: 'button', class: 'pm-x', 'aria-label': 'Quitar foto ' + (i + 2), text: '✕', onclick: function () {
+              var l = extras().slice(); l.splice(i, 1); estado[kMas] = l; pintar(); cambio();
+            } })));
+        });
+        tira.style.display = extras().length ? '' : 'none';
+        var lleno = varias && total() >= MAX;
+        if (varias && v) {
+          btnCam.textContent = '📷 Otra foto';
+          btnGal.textContent = '🖼️ Agregar de galería';
+        } else {
+          btnCam.textContent = '📷 Tomar foto';
+          btnGal.textContent = soloImagen ? '🖼️ Elegir de galería' : '📎 Galería o archivo';
+        }
+        btnCam.disabled = btnGal.disabled = lleno;
+        if (varias && v) botones.setAttribute('data-n', lleno ? 'Máximo ' + MAX + ' fotos' : total() + ' de ' + MAX + ' fotos');
+        else botones.removeAttribute('data-n');
       }
-      function leer(input, deGaleria) {
-        var file = input.files && input.files[0];
-        if (!file) return;
+      function avisarVieja(file) {
+        if (file.lastModified && Date.now() - file.lastModified > 86400000 && /^image\//.test(file.type)) {
+          var d = new Date(file.lastModified);
+          ui.toast('Ojo: una foto es del ' + d.getDate() + '/' + (d.getMonth() + 1) + '. Verifica que sea de esta visita.', 'warn');
+        }
+      }
+      function leer(input, deGaleria, alPrincipal) {
+        var files = Array.prototype.slice.call(input.files || []);
+        input.value = '';
+        if (!files.length) return;
+        if (!varias) files = files.slice(0, 1);
         caja.querySelector('b').textContent = 'Procesando...';
-        A.foto(file).then(function (foto) {
-          input.value = '';
-          if (!foto) { ui.toast('No se pudo leer la foto', 'err'); pintar(); return; }
-          if (foto.kb > 9000) { ui.toast('El archivo es muy pesado (máx. 9 MB)', 'err'); pintar(); return; }
-          estado[k] = foto; quitarError(k); pintar(); cambio();
-          // Foto vieja de la galería: avisar para que no se cuele una de otra visita
-          if (deGaleria && file.lastModified && Date.now() - file.lastModified > 86400000 && /^image\//.test(file.type)) {
-            var d = new Date(file.lastModified);
-            ui.toast('Ojo: esta foto es del ' + d.getDate() + '/' + (d.getMonth() + 1) + '. Verifica que sea de esta visita.', 'warn');
-          }
+        Promise.all(files.map(function (fl) { return A.foto(fl); })).then(function (fotos) {
+          var malas = 0, pesadas = 0, sobran = 0, vieja = null;
+          fotos.forEach(function (foto, i) {
+            if (!foto) { malas++; return; }
+            if (foto.kb > 9000) { pesadas++; return; }
+            if (deGaleria && !vieja && files[i].lastModified && Date.now() - files[i].lastModified > 86400000) vieja = files[i];
+            if (!estado[k] || (alPrincipal && i === 0)) { estado[k] = foto; return; }
+            if (total() >= MAX) { sobran++; return; }
+            estado[kMas] = extras().concat([foto]);
+          });
+          if (estado[k]) quitarError(k);
+          pintar(); cambio();
+          if (malas) ui.toast('No se pudo leer ' + (malas > 1 ? malas + ' fotos' : 'la foto'), 'err');
+          if (pesadas) ui.toast('Archivo muy pesado (máx. 9 MB)', 'err');
+          if (sobran) ui.toast('Solo se aceptan ' + MAX + ' fotos por campo', 'warn');
+          if (vieja) avisarVieja(vieja);
         });
       }
-      inputCam.addEventListener('change', function () { leer(inputCam, false); });
-      inputGal.addEventListener('change', function () { leer(inputGal, true); });
+      // Tocar el recuadro con foto = cambiar la principal; los botones = agregar
+      enCaja.addEventListener('click', function () { reemplazar = true; });
+      inputCam.addEventListener('change', function () { leer(inputCam, false, reemplazar || !varias); reemplazar = false; });
+      inputGal.addEventListener('change', function () { leer(inputGal, true, reemplazar || !varias); reemplazar = false; });
       pintar();
       f.vigias.push(pintar);
-      return marco(k, etiqueta, o.req, h('div', null, caja, botones, fuera), o.hint);
+      return marco(k, etiqueta, o.req, h('div', null, caja, tira, botones, fuera), o.hint);
     };
 
     // Firma con el dedo. Guarda un PNG (dataURL) en estado[k]; '' si está en blanco.

@@ -84,6 +84,26 @@ function getPhotosFolder() {
 /**
  * Guarda un archivo base64 en Drive y devuelve la URL pública.
  */
+/**
+ * Fotos adicionales (data.fotosExtra = [{b64, mime, nombre}]): las guarda con el mismo
+ * guardador que la foto principal y devuelve todos los links, uno por línea
+ * (la principal primero). Máximo 10 adicionales por registro.
+ */
+function linksFotos_(urlPrincipal, extras, prefijo, guardar) {
+  guardar = guardar || function(b64, mime, nombre){ return savePhotoToDrive(b64, mime, nombre); };
+  var urls = [];
+  if (urlPrincipal && /^https?:/.test(urlPrincipal)) urls.push(urlPrincipal);
+  (extras || []).slice(0, 10).forEach(function(x, i){
+    if (!x || !x.b64) return;
+    try {
+      var u = guardar(x.b64, x.mime || 'image/jpeg', prefijo + '_' + (i + 2) + '.jpg');
+      if (/^https?:/.test(u)) urls.push(u);
+    } catch (e) { Logger.log('Foto adicional: ' + e); }
+  });
+  if (!urls.length) return urlPrincipal || '';
+  return urls.join('\n');
+}
+
 function savePhotoToDrive(base64Data, mimeType, fileName) {
   try {
     const folder = getPhotosFolder();
@@ -509,6 +529,7 @@ function registrarMantenimiento(data) {
     if (data.fotoBase64 && data.fotoMime && data.fotoNombre) {
       urlFoto = savePhotoToDrive(data.fotoBase64, data.fotoMime, 'MANT_' + data.idEquipo + '_' + sello_() + '_' + data.fotoNombre);
     }
+    if (urlFoto) urlFoto = linksFotos_(urlFoto, data.fotosExtra, 'MANT_' + data.idEquipo + '_' + sello_());
     registrarVisitaCampo_(ss, data, urlFoto);
     return { ok: true, mensaje: 'Mantenimiento registrado correctamente.' };
   } catch (e) {
@@ -655,6 +676,8 @@ function registrarInstalacion(data) {
     if (data.fotoFrascoBase64 && data.fotoFrascoMime) {
       urlFotoFrasco = savePhotoToDrive(data.fotoFrascoBase64, data.fotoFrascoMime, 'INST_FRAC_' + idEquipo + '_' + sello_() + '.jpg');
     }
+    // Fotos adicionales: van junto con la foto del equipo (un link por línea)
+    if (data.fotosExtra && data.fotosExtra.length) urlFotoEquipo = linksFotos_(urlFotoEquipo, data.fotosExtra, 'INST_' + idEquipo + '_' + sello_());
  
     const modeloFinal = data.modelo === 'otro' ? (data.modeloOtro || 'OTRO') : (data.modelo || '');
     const precio = Number(data.precioAcordado) || '';
@@ -859,6 +882,7 @@ function registrarIncidencia(data) {
       const fileName = 'INCI_' + data.idEquipo + '_' + sello_() + '_' + data.fotoNombre;
       urlFoto = savePhotoToDrive(data.fotoBase64, data.fotoMime, fileName);
     }
+    if (urlFoto) urlFoto = linksFotos_(urlFoto, data.fotosExtra, 'INCI_' + data.idEquipo + '_' + sello_());
  
     // ── Caso 1: incidencia "Programado" por comercial → se completa esa misma fila ──
     if (data.filaProgramada) {
@@ -1125,6 +1149,7 @@ function registrarSalida(data) {
       const fn = 'SALIDA_' + (data.idEquipo || data.fragancia || 'ALM') + '_' + sello_() + '.jpg';
       urlFoto = savePhotoToDrive(data.fotoBase64, data.fotoMime, fn);
     }
+    if (urlFoto) urlFoto = linksFotos_(urlFoto, data.fotosExtra, 'SALIDA_' + (data.idEquipo || 'ALM') + '_' + sello_());
  
     const fila = [
       new Date(),
@@ -1228,6 +1253,7 @@ function registrarRetiro(data) {
     if (data.fotoBase64 && data.fotoMime && data.fotoNombre) {
       urlFoto = savePhotoToDrive(data.fotoBase64, data.fotoMime, 'RETIRO_' + data.idEquipo + '_' + sello_() + '_' + data.fotoNombre);
     }
+    if (urlFoto) urlFoto = linksFotos_(urlFoto, data.fotosExtra, 'RETIRO_' + data.idEquipo + '_' + sello_());
  
     // 1) SOLICITUD_RETIRO
     asegurarEncabezado_(shRetiro, 15, 'OBSERVACIONES_TECNICO');
