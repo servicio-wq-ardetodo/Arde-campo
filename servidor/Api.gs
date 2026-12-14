@@ -102,7 +102,15 @@ function doGet(e) {
     return t.evaluate().setTitle('ARDE · Validar ' + t.ticket)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
-  return ContentService.createTextOutput('ARDE Campo API ' + APP.VERSION + ' · en línea');
+  // Si alguien abre este link por error, se le manda a la app (este link es solo para el servidor)
+  var app = 'https://servicio-wq-ardetodo.github.io/Arde-campo/';
+  return HtmlService.createHtmlOutput(
+    '<div style="font-family:Arial,sans-serif;max-width:420px;margin:40px auto;padding:0 20px;text-align:center;color:#1C2129">' +
+    '<div style="font-size:22px;font-weight:bold">ARDE Campo</div>' +
+    '<p style="color:#5F6875">Este link es del servidor, no de la app. Para usar ARDE Campo entra aquí:</p>' +
+    '<a href="' + app + '" target="_top" style="display:block;background:#F28C28;color:#fff;text-decoration:none;font-weight:bold;padding:16px;border-radius:12px;font-size:17px">Abrir ARDE Campo</a>' +
+    '<p style="color:#8A929D;font-size:12px;margin-top:24px">Servidor ' + APP.VERSION + ' · en línea</p></div>'
+  ).setTitle('ARDE Campo').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 function json_(obj) {
